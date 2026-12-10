@@ -122,6 +122,13 @@ Harness memakai Gymnasium untuk membungkus dua fase yang dapat di-reset dan
 dijalankan sebagai episode, mengikuti pemisahan modul pada `10.pdf` dan
 referensi `llm.pdf`:
 
+- **Central orchestrator:** mempertahankan kendali fase dan memanggil specialist
+  sebagai kemampuan terbatas. `team_drafter` menangani Select; setelah selesai,
+  hasil draft dan refleksinya diserahkan ke `battle_strategist`. Keduanya berjalan
+  berurutan karena battle bergantung pada roster hasil Select.
+- **Koordinasi terukur:** task ledger mencatat assignment/status specialist dan
+  message board menyimpan keputusan serta handoff. Shared memory handoff dibatasi
+  pada hasil draft terkini; riwayat battle hanya menyimpan enam transisi.
 - **PokemonSelectionEnv:** LLM menyusun tim rival satu Pokémon per langkah. Mask
   aksi melarang memilih Pokémon milik pemain atau memilih Pokémon yang sama dua
   kali; reward tiap langkah adalah skor matchup elemen.

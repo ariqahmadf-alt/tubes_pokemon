@@ -3,7 +3,7 @@ import config
 from copy import deepcopy
 from math import inf
 from pathlib import Path
-from llm_harness import BattleMemory, PokemonLLMHarness
+from llm_harness import BattleMemory, PokemonAgentOrchestrator
 from utils import scale_sprite
 
 weakness_path = Path(__file__).parent / "assets" / "weaknesses.txt"
@@ -33,7 +33,7 @@ chosen_pkmn = 0
 # 2 - enemy chooses move
 # 3 - enemy uses move
 turn_step = 0
-llm_harness = PokemonLLMHarness()
+llm_orchestrator = PokemonAgentOrchestrator()
 llm_memory = BattleMemory()
 
 
@@ -238,7 +238,7 @@ def available_moves(pokemon):
 
 
 async def choose_llm_action(gym_env):
-    decision = await llm_harness.choose_action(
+    decision = await llm_orchestrator.choose_battle_action(
         gym_env.observation_for_llm(),
         gym_env.legal_actions(),
         llm_memory.recent(),

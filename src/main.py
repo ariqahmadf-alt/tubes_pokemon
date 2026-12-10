@@ -717,7 +717,7 @@ async def main():
                             pending_llm_task = asyncio.create_task(
                                 choose_rival_team_with_llm(
                                     battle.player_trainer.pokemon,
-                                    battle.llm_harness,
+                                    battle.llm_orchestrator,
                                 )
                             )
                             pending_llm_kind = "selection"
@@ -762,7 +762,7 @@ async def main():
                     if config.ai_type == "llm":
                         config.ai_type = "alpha-beta"
                         battle.battle_text = "Alpha-Beta agent enabled."
-                    elif battle.llm_harness.configured:
+                    elif battle.llm_orchestrator.configured:
                         config.ai_type = "llm"
                         battle.battle_text = "LLM battle agent enabled."
                     else:
