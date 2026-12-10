@@ -6,6 +6,12 @@ import config
 import maze
 import battle
 import selection
+from llm_harness import LLMHarnessError
+from gym_envs import (
+    PokemonBattleEnv,
+    apply_gym_action,
+    choose_rival_team_with_llm,
+)
 
 import heapq
 from itertools import count
@@ -563,44 +569,60 @@ def draw_points(screen):
             pygame.draw.circle(screen, col, pos, 3, 5)
 
 
-def next_step():
+def next_step(gym_battle_env):
     can_attack = (
         battle.player.moves[battle.chosen_move].pp != 0 and battle.player.hp > 0
     )
     if battle.turn_step == 0:
         battle.turn_step += 1
     elif battle.turn_step == 1 and can_attack:
-        (battle.battle_text, battle.move_logs) = battle.player.choose_move(
+        if battle.player_trainer.chosen_enemy < 0:
+            battle.battle_text = "Choose a rival Pokemon with 1, 2, or 3."
+            return
+        action_index = gym_battle_env.encode_action(
+            battle.player_trainer.pokemon.index(battle.player),
             battle.chosen_move,
-            battle.battle_text,
-            battle.move_logs,
-            battle.rival_trainer.pokemon[battle.player_trainer.chosen_enemy],
+            battle.player_trainer.chosen_enemy,
         )
-        battle.turn_step += 1
-        battle.last_rival_turn = len(battle.move_logs) + 1
+        _, terminated, truncated, info = apply_gym_action(
+            gym_battle_env,
+            action_index,
+        )
+        if terminated or truncated:
+            battle.turn_step = 4
+            battle.battle_text = (
+                "Battle complete: "
+                + (info.get("outcome") or "draw").replace("_", " ")
+                + "."
+            )
+        else:
+            battle.turn_step += 1
     elif battle.turn_step == 2:
         battle.turn_step += 1
 
-        # AI picks best pokemon
-        battle.rival = battle.choose_rival_pokemon(2, config.ai_type)
-        print("enemy picks pokemon")
-
-        # enemy AI here
-        battle.battle_text = battle.rival.name + " is thinking..."
+        if config.ai_type == "llm":
+            battle.battle_text = "LLM agent ready. Press SPACE to choose."
+        else:
+            battle.rival = battle.choose_rival_pokemon(2, config.ai_type)
+            print("enemy picks pokemon")
+            battle.battle_text = battle.rival.name + " is thinking..."
 
     elif battle.turn_step == 3:
-        # AI picks best move for this pokemon
-        rival_move, rival_target = battle.choose_rival_action(2, config.ai_type)
-        battle.player = rival_target
-        battle.chosen_pkmn = battle.player_trainer.pokemon.index(rival_target)
-
-        (battle.battle_text, battle.move_logs) = battle.rival.choose_move(
-            rival_move,
-            battle.battle_text,
-            battle.move_logs,
-            battle.player_trainer.pokemon[battle.rival_trainer.chosen_enemy],
+        if config.ai_type == "llm":
+            return
+        _, terminated, truncated, info = battle.apply_classical_rival_action(
+            config.ai_type,
+            gym_battle_env,
         )
-        battle.turn_step += 1
+        if terminated or truncated:
+            battle.turn_step = 4
+            battle.battle_text = (
+                "Battle complete: "
+                + (info.get("outcome") or "draw").replace("_", " ")
+                + "."
+            )
+        else:
+            battle.turn_step += 1
     elif battle.turn_step == 4:
         battle.turn_step = 0
 
@@ -616,6 +638,9 @@ async def main():
     font = pygame.font.Font("assets/pkmn.ttf", 24)
     stat_font = pygame.font.Font("assets/pkmn.ttf", 18)
     state = "overworld"
+    gym_battle_env = PokemonBattleEnv()
+    pending_llm_task = None
+    pending_llm_kind = None
 
     while running:
         for event in pygame.event.get():
@@ -652,12 +677,12 @@ async def main():
                     elif battle.battle_text == "":
                         characters[0].moving_dir = 0
                 elif event.key == pygame.K_LEFT:
-                    if state == "select":
+                    if state == "select" and pending_llm_kind != "selection":
                         selection.prev_pokemon()
                     elif battle.battle_text == "":
                         characters[0].moving_dir = 2
                 elif event.key == pygame.K_RIGHT:
-                    if state == "select":
+                    if state == "select" and pending_llm_kind != "selection":
                         selection.next_pokemon()
                     elif battle.battle_text == "":
                         characters[0].moving_dir = 3
@@ -669,19 +694,47 @@ async def main():
                     battle.chosen_log = max(battle.chosen_log - 1, 0)
                 elif event.key == pygame.K_SPACE:
                     if state == "battle":
-                        next_step()
-                        if battle.turn_step == 0:
-                            battle.battle_text = (
-                                "Use 1, 2, or 3 to target the\nenemy Pokemon!"
-                            )
+                        if gym_battle_env.episode_over:
+                            battle.battle_text = "Battle complete. Press ESC to exit."
+                        elif pending_llm_task is None:
+                            if config.ai_type == "llm" and battle.turn_step == 3:
+                                battle.battle_text = "LLM is choosing an action..."
+                                pending_llm_task = asyncio.create_task(
+                                    battle.choose_llm_action(gym_battle_env)
+                                )
+                                pending_llm_kind = "battle"
+                            else:
+                                next_step(gym_battle_env)
+                                if battle.turn_step == 0:
+                                    battle.battle_text = (
+                                        "Use 1, 2, or 3 to target the\nenemy Pokemon!"
+                                    )
                     elif state == "select":
-                        if not selection.rival_chooses:
+                        if pending_llm_task is not None:
+                            pass
+                        elif not selection.rival_chooses and config.ai_type == "llm":
+                            battle.battle_text = "LLM is drafting the rival team..."
+                            pending_llm_task = asyncio.create_task(
+                                choose_rival_team_with_llm(
+                                    battle.player_trainer.pokemon,
+                                    battle.llm_harness,
+                                )
+                            )
+                            pending_llm_kind = "selection"
+                        elif not selection.rival_chooses:
                             selection.choose_rival_team_old()
                             selection.choose_rival_team()
                             selection.rival_chooses = True
                         else:
                             battle.battle_text = (
                                 "Use 1, 2, or 3 to target the\nenemy Pokemon!"
+                            )
+                            battle.llm_memory.clear()
+                            gym_battle_env.reset(
+                                options={
+                                    "player_team": battle.player_trainer.pokemon,
+                                    "rival_team": battle.rival_trainer.pokemon,
+                                }
                             )
                             state = "battle"
                     elif battle.battle_text != "":
@@ -705,6 +758,15 @@ async def main():
                         config.ai_type = "minimax"
                     else:
                         config.ai_type = "alpha-beta"
+                elif event.key == pygame.K_l:
+                    if config.ai_type == "llm":
+                        config.ai_type = "alpha-beta"
+                        battle.battle_text = "Alpha-Beta agent enabled."
+                    elif battle.llm_harness.configured:
+                        config.ai_type = "llm"
+                        battle.battle_text = "LLM battle agent enabled."
+                    else:
+                        battle.battle_text = "Set POKEMON_LLM_API_KEY first."
                 elif event.key == pygame.K_ESCAPE:
                     running = False
                 elif event.key == pygame.K_d:
@@ -752,6 +814,53 @@ async def main():
                 elif event.key == pygame.K_RIGHT:
                     characters[0].moving_dir = -1
 
+        if pending_llm_task is not None and pending_llm_task.done():
+            task = pending_llm_task
+            task_kind = pending_llm_kind
+            pending_llm_task = None
+            pending_llm_kind = None
+            if task_kind == "selection":
+                try:
+                    team_indices = task.result()
+                except (LLMHarnessError, ValueError) as error:
+                    print(f"LLM Pokemon selection failed: {error}")
+                    selection.choose_rival_team_old()
+                    selection.choose_rival_team()
+                    battle.battle_text = "LLM selection failed; CSP team selected."
+                else:
+                    battle.rival_trainer.pokemon = [
+                        battle.pokemons[index] for index in team_indices
+                    ]
+                    battle.rival = battle.rival_trainer.pokemon[0]
+                    battle.battle_text = "LLM team selected. Press SPACE to continue."
+                selection.rival_chooses = True
+            else:
+                try:
+                    decision = task.result()
+                    _, terminated, truncated, info = battle.apply_llm_action(
+                        gym_battle_env,
+                        decision,
+                    )
+                except (LLMHarnessError, ValueError) as error:
+                    print(f"LLM battle agent failed: {error}")
+                    _, terminated, truncated, info = (
+                        battle.apply_classical_rival_action(
+                            "alpha-beta",
+                            gym_battle_env,
+                            choose_pokemon=True,
+                        )
+                    )
+                    battle.battle_text += "\nLLM failed; Alpha-Beta used."
+                if terminated or truncated:
+                    battle.turn_step = 4
+                    battle.battle_text = (
+                        "Battle complete: "
+                        + (info.get("outcome") or "draw").replace("_", " ")
+                        + "."
+                    )
+                else:
+                    battle.turn_step = 4
+
         if state == "overworld":
             screen.fill("black")
         elif state == "battle" or state == "select":
@@ -797,6 +906,8 @@ async def main():
             selection.draw_pkmn_stats(screen, font)
             selection.draw_debug_overlay(screen)
             selection.draw_csp_debug_overlay(screen)
+            if pending_llm_kind == "selection":
+                battle.draw_battle_text(screen, font)
 
         pygame.display.flip()
         # print(pygame.mouse.get_pos())

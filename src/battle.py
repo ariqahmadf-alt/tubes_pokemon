@@ -3,9 +3,11 @@ import config
 from copy import deepcopy
 from math import inf
 from pathlib import Path
+from llm_harness import BattleMemory, PokemonLLMHarness
 from utils import scale_sprite
 
 weakness_path = Path(__file__).parent / "assets" / "weaknesses.txt"
+asset_dir = Path(__file__).parent / "assets"
 type_advantages = set()
 with weakness_path.open(encoding="utf-8") as weakness_file:
     for line in weakness_file:
@@ -14,9 +16,9 @@ with weakness_path.open(encoding="utf-8") as weakness_file:
         stronger, weaker = (element.strip() for element in line.split("->", 1))
         type_advantages.add((stronger, weaker))
 
-box = pygame.image.load("assets/box.png")
-vert_box = pygame.image.load("assets/vert_box.png")
-options = pygame.image.load("assets/options.png")
+box = pygame.image.load(str(asset_dir / "box.png"))
+vert_box = pygame.image.load(str(asset_dir / "vert_box.png"))
+options = pygame.image.load(str(asset_dir / "options.png"))
 
 move_logs = []
 chosen_move = 0
@@ -31,6 +33,8 @@ chosen_pkmn = 0
 # 2 - enemy chooses move
 # 3 - enemy uses move
 turn_step = 0
+llm_harness = PokemonLLMHarness()
+llm_memory = BattleMemory()
 
 
 class MoveLogEntry:
@@ -201,7 +205,9 @@ pokemons = [
 
 # load all pokemon images (player & rival side)
 for i in range(10):
-    pokemons[i].pkmn_img = pygame.image.load(f"assets/pokemon/pokemon_{i * 2}.png")
+    pokemons[i].pkmn_img = pygame.image.load(
+        str(asset_dir / "pokemon" / f"pokemon_{i * 2}.png")
+    )
     pokemons[i].idx = i
 
 # trainer data
@@ -229,6 +235,39 @@ rival = rival_trainer.pokemon[0]
 
 def available_moves(pokemon):
     return [index for index, move in enumerate(pokemon.moves) if move.pp != 0]
+
+
+async def choose_llm_action(gym_env):
+    decision = await llm_harness.choose_action(
+        gym_env.observation_for_llm(),
+        gym_env.legal_actions(),
+        llm_memory.recent(),
+    )
+    return decision
+
+
+def apply_llm_action(gym_env, decision):
+    from gym_envs import apply_gym_action
+
+    action_id = decision.action["id"]
+    if action_id not in {action["id"] for action in gym_env.legal_actions()}:
+        raise ValueError("The LLM action is no longer legal in the current battle.")
+    return apply_gym_action(gym_env, int(action_id), decision.reflection)
+
+
+def apply_classical_rival_action(ai_type, gym_env, choose_pokemon=False):
+    from gym_envs import apply_gym_action
+
+    global rival
+    if choose_pokemon:
+        rival = choose_rival_pokemon(2, ai_type)
+    move_idx, target = choose_rival_action(2, ai_type)
+    action_index = gym_env.encode_action(
+        rival_trainer.pokemon.index(rival),
+        move_idx,
+        player_trainer.pokemon.index(target),
+    )
+    return apply_gym_action(gym_env, action_index)
 
 
 def simulate_move(actor, enemy, move_idx):
