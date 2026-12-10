@@ -14,13 +14,9 @@ Sistem terdiri atas tiga mode utama secara berurutan:
    algoritma **A\*** untuk pathfinding menuju posisi pemain.
 
 2. **Select (Pre-Battle Drafting)** — Setelah pemain memilih 3 Pokémon, sistem
-   menyusun tim NPC dari pilihan yang tersisa dengan Hill Climbing, CSP, atau
-   agen LLM opsional melalui `PokemonSelectionEnv`.
-
-    - **Local Search (Hill Climbing)**
-
-    - **Constraint Satisfaction Problem (CSP)** dengan Backtracking, Heuristik
-      (MRV, Degree, LCV), Inferensi AC-3, dan Branch-and-Bound Pruning.
+   memakai orchestrator multi-agent dan `PokemonSelectionEnv` untuk menyusun
+   tim NPC dari pilihan yang tersisa. Team-drafter LLM memilih Pokémon satu per
+   langkah; action mask mencegah duplikasi dan pilihan yang ada di tim pemain.
 
 3. **Battle** — Pertempuran turn-based dengan transisi aksi melalui
    `PokemonBattleEnv`; NPC dapat memakai Minimax, Alpha-Beta Pruning, atau agen
@@ -28,26 +24,13 @@ Sistem terdiri atas tiga mode utama secara berurutan:
 
 ## Fitur Utama Tahap 5
 
-- **Formulasi Local Search (Hill Climbing):** Mengoptimalkan komposisi tim NPC
-  secara iteratif berdasarkan skor keunggulan elemen V(T).
-
-- **Formulasi CSP & Backtracking:** Menelusuri ruang penugasan secara
-  sistematis, lengkap dengan:
-
-    - Variabel, Domain, dan Constraint All-Different.
-
-    - Inferensi arc-consistency (**AC-3**).
-
-    - Heuristik pemilihan variabel (**MRV**, **Degree**) dan nilai (**LCV**).
-
-    - **Bound-Pruning** berdasarkan batas atas skor aditif.
+- **Multi-agent team drafting:** Orchestrator memberi tugas pada specialist
+  team-drafter, memeriksa aksi legal melalui Gymnasium, lalu menyerahkan hasil
+  dan refleksi draft ke battle specialist.
 
 - **Pengali Keunggulan Elemen:** Membaca relasi dari `weaknesses.txt` (56
   pasangan antarelemen dari 17 elemen) yang diterapkan pada transisi _battle_
   (pengali damage 1.5x atau 1/1.5x).
-
-- **Dual Debug Overlays:** Antarmuka visual mendalam untuk meninjau
-  langkah-langkah pencarian secara interaktif untuk kedua metode AI.
 
 ## Struktur Program
 
@@ -59,6 +42,7 @@ tubes_pokemon/
     ├── main.py
     ├── battle.py
     ├── gym_envs.py
+    ├── llm_harness.py
     ├── selection.py
     ├── maze.py
     ├── config.py
@@ -74,7 +58,7 @@ tubes_pokemon/
 | `main.py`      | Menjalankan _game loop_, navigasi overworld, transisi fase select, perulangan giliran _battle_, serta manajemen _debug overlay_.                                      |
 | `battle.py`    | Mengatur state _battle_, logika aksi (`ATTACK`, `DEFEND`, `HEAL`, `REST`), transisi _simulate_move_ dengan pengali elemen, Minimax, Alpha-Beta, serta evaluasi state. |
 | `gym_envs.py`  | Menyediakan environment Gymnasium untuk drafting tim rival dan transisi battle berbasis giliran, lengkap dengan action mask, reward, dan kondisi akhir episode.       |
-| `selection.py` | Mengimplementasikan agen penyusun tim NPC (**Hill Climbing** dan **CSP** lengkap dengan AC-3, LCV, MRV, Branch-and-Bound) serta overlay visualnya.                    |
+| `selection.py` | Mengelola antarmuka pre-battle dan pilihan Pokémon pemain. Implementasi Hill Climbing/CSP lama tidak lagi digunakan untuk menyusun tim rival. |
 | `maze.py`      | Membentuk representasi grid/graf dari peta dan hubungan antar-_node_.                                                                                                 |
 | `config.py`    | Menyimpan konfigurasi sistem, parameter overworld, dan jenis AI _battle_.                                                                                             |
 | `utils.py`     | Menyediakan fungsi untuk mengubah skala, rotasi, dan membalik sprite.                                                                                                 |
@@ -104,23 +88,23 @@ python main.py
 
 | Tombol      | Fungsi                                                                                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `↑ ↓ ← →`   | Menggerakkan pemain di overworld; memilih aksi/Pokémon di menu; menelusuri langkah _debug_ di Select.                                                         |
+| `↑ ↓ ← →`   | Menggerakkan pemain di overworld; menavigasi pilihan Pokémon dan aksi menu di Select/Battle.                                                                  |
 | `1 / 2 / 3` | Memilih Pokémon untuk aksi atau target di _battle_.                                                                                                           |
-| `SPACE`     | Di Select, pertama kali menjalankan pemilihan tim rival (LLM atau CSP) dan berikutnya masuk ke _battle_; melanjutkan giliran _battle_.                        |
-| `M`         | Di Select, membuka/menutup **Local Search Overlay**; di luar Select, menampilkan/menyembunyikan log _battle_ (dan mengganti tampilan peta asli di overworld). |
-| `C`         | Membuka/menutup **CSP Backtracking Overlay** di Select.                                                                                                       |
+| `SPACE`     | Di Select, pertama kali menjalankan multi-agent drafting (perlu API key) dan berikutnya masuk ke _battle_; melanjutkan giliran _battle_.                      |
+| `M`         | Di luar Select, menampilkan/menyembunyikan log _battle_ dan mengganti tampilan peta asli di overworld.                                                        |
 | `K`         | Mengganti AI _battle_ antara Minimax dan Alpha-Beta Pruning.                                                                                                  |
-| `L`         | Mengaktifkan/menonaktifkan agen LLM untuk drafting tim rival dan _battle_ (perlu API key).                                                                    |
+| `L`         | Mengaktifkan/menonaktifkan agen LLM untuk aksi rival di _battle_. Drafting tim rival selalu memakai multi-agent harness.                                      |
 | `N`         | Menampilkan/menyembunyikan struktur _Node Tree_ di _battle_.                                                                                                  |
 | `S / A / D` | Memilih bobot evaluasi _battle_: S (HP 10, DEF 2), A (HP 25, DEF 1), atau D (HP 2, DEF 15).                                                                   |
 | `Q / W`     | Menggulir riwayat log _battle_.                                                                                                                               |
 | `ESC`       | Keluar dari program.                                                                                                                                          |
 
-## LLM + Gymnasium Harness (Opsional)
+## Multi-Agent + Gymnasium Harness
 
 Harness memakai Gymnasium untuk membungkus dua fase yang dapat di-reset dan
-dijalankan sebagai episode, mengikuti pemisahan modul pada `10.pdf` dan
-referensi `llm.pdf`:
+dijalankan sebagai episode, mengikuti pola orchestrator, specialist, task ledger,
+dan shared memory pada `11.pdf`; integrasi API mengikuti `10.pdf` dan referensi
+`llm.pdf`:
 
 - **Central orchestrator:** mempertahankan kendali fase dan memanggil specialist
   sebagai kemampuan terbatas. `team_drafter` menangani Select; setelah selesai,
@@ -129,21 +113,23 @@ referensi `llm.pdf`:
 - **Koordinasi terukur:** task ledger mencatat assignment/status specialist dan
   message board menyimpan keputusan serta handoff. Shared memory handoff dibatasi
   pada hasil draft terkini; riwayat battle hanya menyimpan enam transisi.
-- **PokemonSelectionEnv:** LLM menyusun tim rival satu Pokémon per langkah. Mask
-  aksi melarang memilih Pokémon milik pemain atau memilih Pokémon yang sama dua
-  kali; reward tiap langkah adalah skor matchup elemen.
+- **PokemonSelectionEnv:** team-drafter menyusun tim rival satu Pokémon per
+  langkah. Mask aksi melarang memilih Pokémon milik pemain atau memilih Pokémon
+  yang sama dua kali; reward tiap langkah adalah skor matchup elemen.
 - **PokemonBattleEnv:** aksi Gymnasium mencakup pilihan Pokémon, jurus, dan
   target. Lingkungan mengelola pergantian giliran, damage/PP, reward berbasis
   perubahan HP/pertahanan, kondisi menang/kalah, dan batas episode.
 - **Perception & memory:** observasi terstruktur dan enam transisi terakhir
   diberikan kepada LLM untuk reasoning/refleksi.
 - **Guardrails:** LLM hanya dapat memilih aksi dari daftar legal; respons
-  divalidasi sebelum `env.step`. Jika panggilan provider gagal, pemilihan tim
-  memakai CSP dan aksi battle memakai Alpha-Beta.
+  divalidasi sebelum `env.step`. Jika drafting gagal, UI menampilkan error dan
+  tetap di Select untuk retry—tidak beralih diam-diam ke CSP/Hill Climbing.
+  Jika keputusan battle LLM gagal, aksi battle memakai Alpha-Beta.
 
-LLM bersifat opsional; Minimax dan Alpha-Beta tetap menjadi pilihan awal dan
-tidak membutuhkan koneksi/API. Untuk menggunakan LLM, atur variabel berikut di
-terminal sebelum menjalankan game:
+Team drafting memerlukan API key. Tanpa key atau jika provider menolak request,
+game akan tetap di Select dan meminta retry setelah masalah provider diperbaiki.
+Minimax dan Alpha-Beta untuk battle tetap tersedia tanpa API. Atur variabel
+berikut di terminal sebelum menjalankan game:
 
 ```bash
 export POKEMON_LLM_API_KEY="your-api-key"
@@ -154,9 +140,10 @@ cd src
 python main.py
 ```
 
-Tekan `L` saat bermain untuk mengaktifkan/menonaktifkan agen LLM. Di layar
-Select, tekan `SPACE` untuk menyusun tim rival dengan Gymnasium; di Battle,
-langkah pemain dan rival sama-sama melewati `PokemonBattleEnv`. Kedua
+Di layar Select, tekan `SPACE` untuk meminta orchestrator menyusun tim rival
+melalui Gymnasium. `L` hanya mengaktifkan/menonaktifkan specialist LLM untuk
+aksi rival di Battle; langkah pemain dan rival sama-sama melewati
+`PokemonBattleEnv`. Kedua
 environment juga terdaftar untuk dipakai langsung:
 
 ```python
@@ -177,41 +164,15 @@ mengambil keputusan; jangan aktifkan jika data tersebut tidak boleh dikirim ke
 layanan eksternal. API key dibaca dari environment, bukan disimpan di source
 code.
 
-## Pemodelan Masalah AI (Tahap 5)
+## Pemodelan Team Drafting
 
-### 1. Local Search (Hill Climbing)
-
-- **State:** Tim NPC berupa 3 Pokémon berbeda yang bukan anggota tim pemain.
-- **Neighbour:** Mengganti satu slot Pokémon dengan satu kandidat di luar tim (3
-  x (m - 3) kombinasi).
-- **Fungsi Objektif:** Memaksimalkan skor keunggulan elemen V(T), yaitu jumlah
-  nilai m(r) untuk setiap Pokémon r dalam tim T. Nilai m(r) adalah selisih
-  keunggulan terhadap seluruh tim pemain.
-- **Aturan:** _Steepest Ascent_ tanpa _random restart_ (hanya menerima perbaikan
-  dengan skor yang lebih tinggi).
-
-### 2. Constraint Satisfaction Problem (CSP)
-
-- **Variabel (X):** X = {X1, X2, X3} (tiga slot tim NPC).
-- **Domain (D):** Daftar Pokémon di luar tim pemain.
-- **Constraint:** _All-different_ antar slot (setiap Xi berbeda dari Xj).
-- **Optimasi & Pencarian:** Backtracking dengan heuristik MRV, Degree, LCV,
-  inferensi **AC-3**, serta **Bound-Pruning** (memangkas cabang jika batas atas
-  skor tidak melebihi skor terbaik saat ini).
-
-## Hasil Eksperimen Ringkas
-
-Berdasarkan pengujian pada 120 kombinasi tim pemain:
-
-- **Optimalitas:** Baik Hill Climbing maupun CSP berhasil mencapai skor optimum
-  pada **120 dari 120 kombinasi** (karena fungsi skor bersifat aditif sehingga
-  tidak memiliki _local maximum_ semu).
-- **Efisiensi Biaya:**
-    - Hill Climbing rata-rata memerlukan 1.34 langkah dan mengevaluasi 28.1
-      _neighbour_.
-    - CSP secara konsisten mencoba hanya 18 penugasan dan mencatat 15
-      _bound-prunes_ (jauh lebih efisien dibandingkan enumerasi penuh sebanyak
-      210 kombinasi).
+- **State:** Tim pemain, tim rival yang sudah dipilih, slot yang sedang diisi,
+  dan kandidat tersisa beserta skor matchup elemen.
+- **Action:** Memilih satu kandidat legal untuk slot berikutnya.
+- **Constraint:** Pokémon tim pemain dan pilihan rival sebelumnya tidak dapat
+  dipilih ulang.
+- **Reward:** Skor matchup elemen kandidat terhadap tim pemain; total draft
+  diserahkan ke battle specialist sebagai shared context.
 
 ## Demo dan Repositori
 

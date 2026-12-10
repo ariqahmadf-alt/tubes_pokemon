@@ -641,6 +641,7 @@ async def main():
     gym_battle_env = PokemonBattleEnv()
     pending_llm_task = None
     pending_llm_kind = None
+    selection_status = ""
 
     while running:
         for event in pygame.event.get():
@@ -712,23 +713,25 @@ async def main():
                     elif state == "select":
                         if pending_llm_task is not None:
                             pass
-                        elif not selection.rival_chooses and config.ai_type == "llm":
-                            battle.battle_text = "LLM is drafting the rival team..."
-                            pending_llm_task = asyncio.create_task(
-                                choose_rival_team_with_llm(
-                                    battle.player_trainer.pokemon,
-                                    battle.llm_orchestrator,
-                                )
-                            )
-                            pending_llm_kind = "selection"
                         elif not selection.rival_chooses:
-                            selection.choose_rival_team_old()
-                            selection.choose_rival_team()
-                            selection.rival_chooses = True
+                            if not battle.llm_orchestrator.configured:
+                                selection_status = (
+                                    "Set POKEMON_LLM_API_KEY and restart."
+                                )
+                            else:
+                                selection_status = "LLM is drafting the rival team..."
+                                pending_llm_task = asyncio.create_task(
+                                    choose_rival_team_with_llm(
+                                        battle.player_trainer.pokemon,
+                                        battle.llm_orchestrator,
+                                    )
+                                )
+                                pending_llm_kind = "selection"
                         else:
                             battle.battle_text = (
                                 "Use 1, 2, or 3 to target the\nenemy Pokemon!"
                             )
+                            selection_status = ""
                             battle.llm_memory.clear()
                             gym_battle_env.reset(
                                 options={
@@ -740,19 +743,9 @@ async def main():
                     elif battle.battle_text != "":
                         state = "select"
                 elif event.key == pygame.K_m:
-                    if state == "select":
-                        selection.show_debug_overlay = not selection.show_debug_overlay
-                        if selection.show_debug_overlay:
-                            selection.show_csp_debug_overlay = False
-                    else:
+                    if state != "select":
                         maze_og_toggle = not maze_og_toggle
                         battle.showing_log = not battle.showing_log
-                elif event.key == pygame.K_c and state == "select":
-                    selection.show_csp_debug_overlay = (
-                        not selection.show_csp_debug_overlay
-                    )
-                    if selection.show_csp_debug_overlay:
-                        selection.show_debug_overlay = False
                 elif event.key == pygame.K_k:
                     if config.ai_type == "alpha-beta":
                         config.ai_type = "minimax"
@@ -761,7 +754,7 @@ async def main():
                 elif event.key == pygame.K_l:
                     if config.ai_type == "llm":
                         config.ai_type = "alpha-beta"
-                        battle.battle_text = "Alpha-Beta agent enabled."
+                        battle.battle_text = "Alpha-Beta battle agent enabled."
                     elif battle.llm_orchestrator.configured:
                         config.ai_type = "llm"
                         battle.battle_text = "LLM battle agent enabled."
@@ -824,16 +817,14 @@ async def main():
                     team_indices = task.result()
                 except (LLMHarnessError, ValueError) as error:
                     print(f"LLM Pokemon selection failed: {error}")
-                    selection.choose_rival_team_old()
-                    selection.choose_rival_team()
-                    battle.battle_text = "LLM selection failed; CSP team selected."
+                    selection_status = "LLM draft failed. Press SPACE to retry."
                 else:
                     battle.rival_trainer.pokemon = [
                         battle.pokemons[index] for index in team_indices
                     ]
                     battle.rival = battle.rival_trainer.pokemon[0]
-                    battle.battle_text = "LLM team selected. Press SPACE to continue."
-                selection.rival_chooses = True
+                    selection.rival_chooses = True
+                    selection_status = "LLM team ready. Press SPACE to battle."
             else:
                 try:
                     decision = task.result()
@@ -904,10 +895,9 @@ async def main():
         elif state == "select":
             selection.draw(screen, font)
             selection.draw_pkmn_stats(screen, font)
-            selection.draw_debug_overlay(screen)
-            selection.draw_csp_debug_overlay(screen)
-            if pending_llm_kind == "selection":
-                battle.draw_battle_text(screen, font)
+            if selection_status:
+                status_text = font.render(selection_status, False, "black")
+                screen.blit(status_text, (20, 565))
 
         pygame.display.flip()
         # print(pygame.mouse.get_pos())
