@@ -686,8 +686,6 @@ async def main():
                             state = "battle"
                     elif battle.battle_text != "":
                         state = "select"
-                elif event.key == pygame.K_n and state == "battle":
-                    battle.showing_nodes = not battle.showing_nodes
                 elif event.key == pygame.K_m:
                     if state == "select":
                         selection.show_debug_overlay = not selection.show_debug_overlay
@@ -794,8 +792,6 @@ async def main():
                 battle.draw_logs(screen, font)
             else:
                 battle.draw_ai_brain(screen, font)
-            if battle.showing_nodes:
-                battle.node_overlay(screen, font)
         elif state == "select":
             selection.draw(screen, font)
             selection.draw_pkmn_stats(screen, font)
