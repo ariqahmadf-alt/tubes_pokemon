@@ -100,10 +100,10 @@ class Character:
         if dist(point.spos(), self.pos) < 1:
             # initiate dialog if rival is near player
             if self.ai_type == 2 and (self.pos - characters[0].pos).magnitude() < 45:
-                battle.battle_text = "I heard you haven't invested in\nOpenAI. Are you one of those\n'pencil-sloppers'?"
+                battle.battle_text = "A rival trainer wants to battle!"
                 return
 
-            # prepare points for ghost AI
+            # prepare points for the rival path
             for y in range(len(maze.points)):
                 for x in range(len(maze.points[y])):
                     maze.points[y][x].prio = -1
@@ -113,7 +113,7 @@ class Character:
             ]
             self.last_point.prio = 0
 
-            # process AI based on type
+            # process movement based on type
             match self.ai_type:
                 # case 0:
                 #     self.path = []
@@ -586,54 +586,16 @@ async def main():
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_UP:
                     if state == "battle":
-                        if battle.showing_planning:
-                            battle.planning_trace_step = max(
-                                battle.planning_trace_step - 1, 0
-                            )
-                        elif battle.showing_kb and battle.inference_result:
-                            battle.kb_trace_step = max(
-                                battle.kb_trace_step - 1, 0
-                            )
+                        pass
                     elif state == "select":
-                        if selection.show_csp_debug_overlay:
-                            selection.move_csp_debug_step(-1)
-                        elif (
-                            selection.show_debug_overlay
-                            or selection.show_uncertainty_overlay
-                        ):
-                            selection.move_debug_step(-1)
-                        else:
-                            selection.selected = max(selection.selected - 1, 0)
+                        selection.selected = max(selection.selected - 1, 0)
                     elif state == "overworld" and battle.battle_text == "":
                         characters[0].moving_dir = 1
                 elif event.key == pygame.K_DOWN:
                     if state == "battle":
-                        if battle.showing_planning:
-                            step_count = (
-                                len(battle.last_planning.result.steps)
-                                if battle.last_planning
-                                and battle.last_planning.result
-                                else 0
-                            )
-                            battle.planning_trace_step = min(
-                                battle.planning_trace_step + 1,
-                                max(step_count - 1, 0),
-                            )
-                        elif battle.showing_kb and battle.inference_result:
-                            battle.kb_trace_step = min(
-                                battle.kb_trace_step + 1,
-                                max(len(battle.inference_result.evaluations) - 1, 0),
-                            )
+                        pass
                     elif state == "select":
-                        if selection.show_csp_debug_overlay:
-                            selection.move_csp_debug_step(1)
-                        elif (
-                            selection.show_debug_overlay
-                            or selection.show_uncertainty_overlay
-                        ):
-                            selection.move_debug_step(1)
-                        else:
-                            selection.selected = min(selection.selected + 1, 2)
+                        selection.selected = min(selection.selected + 1, 2)
                     elif state == "overworld" and battle.battle_text == "":
                         characters[0].moving_dir = 0
                 elif event.key == pygame.K_LEFT:
@@ -666,51 +628,16 @@ async def main():
                     elif state == "select":
                         if not selection.rival_chooses:
                             selection.choose_rival_team()
-                            selection.choose_rival_team_old()
                             selection.rival_chooses = True
                         else:
                             battle.start_battle()
                             state = "battle"
                     elif battle.battle_text != "":
                         state = "select"
-                elif event.key == pygame.K_i and state == "battle":
-                    battle.showing_kb = not battle.showing_kb
-                    if battle.showing_kb:
-                        battle.showing_nodes = False
-                        battle.showing_planning = False
-                elif event.key == pygame.K_n and state == "battle":
-                    battle.showing_nodes = not battle.showing_nodes
-                    if battle.showing_nodes:
-                        battle.showing_kb = False
-                        battle.showing_planning = False
-                elif event.key == pygame.K_p and state == "battle":
-                    battle.showing_planning = not battle.showing_planning
-                    if battle.showing_planning:
-                        battle.showing_kb = False
-                        battle.showing_nodes = False
                 elif event.key == pygame.K_m:
-                    if state == "select":
-                        selection.show_debug_overlay = not selection.show_debug_overlay
-                        if selection.show_debug_overlay:
-                            selection.show_csp_debug_overlay = False
-                            selection.show_uncertainty_overlay = False
-                    else:
+                    if state != "select":
                         maze_og_toggle = not maze_og_toggle
                         battle.showing_log = not battle.showing_log
-                elif event.key == pygame.K_c and state == "select":
-                    selection.show_csp_debug_overlay = (
-                        not selection.show_csp_debug_overlay
-                    )
-                    if selection.show_csp_debug_overlay:
-                        selection.show_debug_overlay = False
-                        selection.show_uncertainty_overlay = False
-                elif event.key == pygame.K_F3 and state == "select":
-                    selection.show_uncertainty_overlay = (
-                        not selection.show_uncertainty_overlay
-                    )
-                    if selection.show_uncertainty_overlay:
-                        selection.show_debug_overlay = False
-                        selection.show_csp_debug_overlay = False
                 elif event.key == pygame.K_ESCAPE:
                     running = False
 
@@ -756,22 +683,9 @@ async def main():
         elif state == "battle":
             battle.draw_pokemon(screen, stat_font)
             battle.draw_battle_text(screen, font)
-            # if battle.showing_log:
-            #     battle.draw_logs(screen, font)
-            # else:
-            #     battle.draw_ai_brain(screen, font)
-            if battle.showing_nodes:
-                battle.node_overlay(screen, font)
-            if battle.showing_kb:
-                battle.draw_kb_overlay(screen, font)
-            if battle.showing_planning:
-                battle.draw_planning_overlay(screen, font)
         elif state == "select":
             selection.draw(screen, font)
             selection.draw_pkmn_stats(screen, font)
-            selection.draw_debug_overlay(screen)
-            selection.draw_csp_debug_overlay(screen)
-            selection.draw_uncertainty_overlay(screen)
 
         pygame.display.flip()
         # print(pygame.mouse.get_pos())

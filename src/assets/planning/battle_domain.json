@@ -1,8 +1,0 @@
-{
-  "goal_priority": ["recover", "finish", "win"],
-  "hp_bands": {
-    "high_min_ratio": 0.7,
-    "low_max_ratio": 0.3,
-    "values": ["high", "mid", "low", "gone"]
-  }
-}
