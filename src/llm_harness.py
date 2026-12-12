@@ -15,6 +15,7 @@ class LLMHarnessError(Exception):
 class AgentDecision:
     action: dict
     reflection: str
+    raw_response: str = ""
 
 
 class BattleMemory:
@@ -64,7 +65,11 @@ def parse_decision(content, legal_actions):
     if not isinstance(reflection, str):
         raise LLMHarnessError("The model reflection must be a string.")
 
-    return AgentDecision(action=action, reflection=reflection[:500])
+    return AgentDecision(
+        action=action,
+        reflection=reflection[:500],
+        raw_response=content[:2000],
+    )
 
 
 def describe_http_error(error):
@@ -135,7 +140,7 @@ class PokemonLLMHarness:
     def _request_completion(self, observation, legal_actions, history, system_prompt):
         payload = {
             "model": self.model,
-            "temperature": 0,
+            "temperature": 1,
             "response_format": {"type": "json_object"},
             "messages": [
                 {
@@ -243,6 +248,7 @@ class PokemonAgentOrchestrator:
         self._task_ids = 0
         self._task_ledger = deque(maxlen=32)
         self._messages = deque(maxlen=32)
+        self._latest_decisions = {}
 
     @property
     def configured(self):
@@ -255,6 +261,17 @@ class PokemonAgentOrchestrator:
     @property
     def messages(self):
         return [dict(message) for message in self._messages]
+
+    @property
+    def latest_decisions(self):
+        return {
+            phase: {
+                "action": dict(decision.action),
+                "reflection": decision.reflection,
+                "raw_response": decision.raw_response,
+            }
+            for phase, decision in self._latest_decisions.items()
+        }
 
     async def choose_selection_action(self, observation, legal_actions, history):
         return await self._dispatch(
@@ -345,6 +362,7 @@ class PokemonAgentOrchestrator:
             raise
 
         task["status"] = "completed"
+        self._latest_decisions[phase] = decision
         self._messages.append(
             {
                 "sender": specialist.name,

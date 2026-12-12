@@ -27,6 +27,7 @@ chosen_log = 0
 showing_log = True
 last_rival_turn = 0
 chosen_pkmn = 0
+show_llm_overlay = False
 
 # 0 - player chooses move
 # 1 - player uses move
@@ -570,6 +571,148 @@ def draw_battle_text(screen, font):
         ),
         (30, 410),
     )
+
+
+def draw_llm_overlay(screen, font, phase):
+    if not show_llm_overlay:
+        return
+
+    panel = pygame.Rect(20, 20, 910, 560)
+    overlay = pygame.Surface(panel.size, pygame.SRCALPHA)
+    overlay.fill((245, 248, 250, 245))
+    screen.blit(overlay, panel.topleft)
+    pygame.draw.rect(screen, (28, 52, 75), panel, 3, border_radius=8)
+
+    title_font = pygame.font.Font("assets/pkmn.ttf", 20)
+    small_font = pygame.font.Font("assets/pkmn.ttf", 15)
+    left = panel.left + 18
+    right = panel.right - 18
+
+    screen.blit(
+        title_font.render("LLM AGENT INSPECTOR", True, (20, 70, 130)),
+        (left, panel.top + 12),
+    )
+    screen.blit(
+        small_font.render("Press I to close", True, (90, 90, 90)),
+        (right - 125, panel.top + 16),
+    )
+    pygame.draw.line(
+        screen, (120, 140, 150), (left, panel.top + 45), (right, panel.top + 45), 1
+    )
+
+    orchestrator = llm_orchestrator
+    latest = orchestrator.latest_decisions
+    decision = latest.get(phase)
+    handoff = orchestrator.shared_memory.get("team_draft_handoff")
+
+    def blit_wrapped(text, x, y, max_width, face=small_font, color=(20, 20, 20)):
+        words = str(text).split()
+        line = ""
+        line_height = face.get_linesize()
+        for word in words:
+            candidate = f"{line} {word}".strip()
+            if face.size(candidate)[0] <= max_width:
+                line = candidate
+            else:
+                if line:
+                    screen.blit(face.render(line, True, color), (x, y))
+                    y += line_height
+                line = word
+        if line:
+            screen.blit(face.render(line, True, color), (x, y))
+            y += line_height
+        return y
+
+    y = panel.top + 58
+    screen.blit(font.render(f"PHASE: {phase.upper()}", True, (0, 120, 70)), (left, y))
+    y += 34
+
+    if decision is None:
+        y = blit_wrapped(
+            "No completed LLM decision for this phase yet.",
+            left,
+            y,
+            panel.width - 36,
+            face=font,
+        )
+    else:
+        action = decision["action"]
+        y = blit_wrapped(
+            f"Selected action: {action.get('id', '?')} - {action.get('name') or action.get('pokemon') or action.get('move') or ''}",
+            left,
+            y,
+            panel.width - 36,
+            face=font,
+            color=(0, 100, 160),
+        )
+        y += 4
+        y = blit_wrapped(
+            f"Thought/reflection: {decision['reflection'] or '(empty)'}",
+            left,
+            y,
+            panel.width - 36,
+            face=font,
+        )
+        y += 4
+        y = blit_wrapped(
+            f"Raw JSON response: {decision['raw_response'] or '(unavailable)'}",
+            left,
+            y,
+            panel.width - 36,
+            face=small_font,
+            color=(70, 70, 70),
+        )
+
+    y += 12
+    pygame.draw.line(screen, (120, 140, 150), (left, y), (right, y), 1)
+    y += 10
+    screen.blit(font.render("ORCHESTRATOR STATUS", True, (20, 70, 130)), (left, y))
+    y += 28
+
+    tasks = orchestrator.task_ledger[-4:]
+    if not tasks:
+        y = blit_wrapped("No delegated tasks.", left, y, panel.width - 36)
+    else:
+        for task in tasks:
+            detail = (
+                f"#{task['id']} {task['phase']} -> {task['specialist']}: "
+                f"{task['status']}"
+            )
+            if task.get("error"):
+                detail += f" ({task['error']})"
+            y = blit_wrapped(detail, left, y, panel.width - 36, face=small_font)
+
+    y += 8
+    if handoff:
+        y = blit_wrapped(
+            f"Team handoff: {', '.join(p['name'] for p in handoff['roster'])}",
+            left,
+            y,
+            panel.width - 36,
+            face=small_font,
+            color=(0, 120, 70),
+        )
+
+    if phase == "battle":
+        y += 8
+        screen.blit(font.render("RECENT TRAJECTORY", True, (20, 70, 130)), (left, y))
+        y += 26
+        recent = llm_memory.recent()[-3:]
+        if not recent:
+            blit_wrapped("No battle decisions recorded yet.", left, y, panel.width - 36)
+        else:
+            for entry in recent:
+                action = entry["action"]
+                blit_wrapped(
+                    f"{action.get('side', '?')}: {action.get('pokemon', '?')} "
+                    f"used {action.get('move', '?')} -> "
+                    f"{entry.get('reflection', '') or '(no reflection)'}",
+                    left,
+                    y,
+                    panel.width - 36,
+                    face=small_font,
+                )
+                y += 6
 
 
 def draw_logs(screen, font):

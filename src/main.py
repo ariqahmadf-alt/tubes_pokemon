@@ -760,6 +760,8 @@ async def main():
                         battle.battle_text = "LLM battle agent enabled."
                     else:
                         battle.battle_text = "Set POKEMON_LLM_API_KEY first."
+                elif event.key == pygame.K_i:
+                    battle.show_llm_overlay = not battle.show_llm_overlay
                 elif event.key == pygame.K_ESCAPE:
                     running = False
                 elif event.key == pygame.K_d:
@@ -892,12 +894,14 @@ async def main():
                 battle.draw_logs(screen, font)
             else:
                 battle.draw_ai_brain(screen, font)
+            battle.draw_llm_overlay(screen, font, "battle")
         elif state == "select":
             selection.draw(screen, font)
             selection.draw_pkmn_stats(screen, font)
             if selection_status:
                 status_text = font.render(selection_status, False, "black")
                 screen.blit(status_text, (20, 565))
+            battle.draw_llm_overlay(screen, font, "selection")
 
         pygame.display.flip()
         # print(pygame.mouse.get_pos())
